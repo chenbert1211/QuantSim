@@ -1,0 +1,11 @@
+pandas
+numpy
+plotly
+openpyxl
+ccxt
+pytz
+pyyaml
+yfinance
+scikit-learn
+hmmlearn
+streamlit

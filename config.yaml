@@ -1,0 +1,37 @@
+mode: backtest        # backtest | live (live stubbed for now)
+symbol: BTC/USDT
+venue: kraken         # for crypto via CCXT; stocks use yfinance (ignore venue)
+bar: 1m               # 1m/5m/1h/d
+base_currency: USD
+start: 2024-01-01
+end: 2024-03-01
+qty: 0.01
+max_position_value: 10000
+commission_bps: 10          # 0.10%
+exchange_fee_bps: 6         # maker/taker approx
+slippage_model:
+  type: volume_participation
+  participation: 0.1        # 10% of bar volume → price impact (simplified)
+latency_ms: 150
+partial_fills: true
+spread_bps_override: null   # set to force spread in sim
+strategy:
+  name: zscore_pair
+  params:
+    lookback_min: 50
+    lookback_max: 300
+    entry_z: 1.5
+    exit_z: 0.2
+    stop_z: 3.5
+reporting:
+  write_excel: true
+  write_csv: true
+  make_plot: true
+live:
+  equities:
+    provider: yfinance      # or alpaca later
+  crypto:
+    provider: ccxt
+    api_key: ""
+    api_secret: ""
+    sandbox: true
