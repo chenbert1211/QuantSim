@@ -36,11 +36,11 @@ class ZScoreAdaptive(Strategy):
             return orders
 
         if z_now < -entry_z:
-            orders.append({"side": "buy", "qty": None, "type": "market", "limit_px": None})
+            orders.append({"side": "buy", "qty": None, "type": "market", "limit_px": None, "note": "zscore_long"})
         elif z_now > entry_z:
-            orders.append({"side": "sell", "qty": None, "type": "market", "limit_px": None})
+            orders.append({"side": "sell", "qty": None, "type": "market", "limit_px": None, "note": "zscore_short"})
         elif abs(z_now) < exit_z:
-            orders.append({"side": "flat", "qty": 0, "type": "market", "limit_px": None})
+            orders.append({"side": "flat", "qty": 0, "type": "market", "limit_px": None, "note": "zscore_exit"})
         if abs(z_now) > stop_z:
-            orders.append({"side": "flat", "qty": 0, "type": "market", "limit_px": None})
+            orders.append({"side": "flat", "qty": 0, "type": "market", "limit_px": None, "note": "zscore_stop"})
         return orders

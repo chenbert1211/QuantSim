@@ -1,4 +1,4 @@
-#!/Users/bertchen/projects/quantsim/.venv/bin/python3.11
+#!/Users/bertchen/projects/quantsim/.venv/bin/python3
 
 import datetime
 import os

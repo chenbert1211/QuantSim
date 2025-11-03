@@ -3,14 +3,21 @@ from core.data import CCXTCrypto, YahooEquities
 from core.fills import FillConfig, FillModel
 from core.broker import SimBroker
 from core.engine import BacktestEngine
+from core.metrics import compute_metrics
 from core.reporting import Reporter
-from strategies.zscore_pair import ZScoreAdaptive
+from strategies.mean_reversion_bb_rsi import MeanReversionBBRSI
+from strategies.support_resistance import SupportResistance
 
 def load_strategy(cfg):
     name = cfg["strategy"]["name"]
     params = cfg["strategy"].get("params", {})
     if name == "zscore_pair":
+        from strategies.zscore_pair import ZScoreAdaptive
         return ZScoreAdaptive(**params)
+    if name == "mean_reversion_bb_rsi":
+        return MeanReversionBBRSI(**params)
+    if name == "support_resistance":
+        return SupportResistance(**params)
     raise ValueError(f"Unknown strategy '{name}'")
 
 def get_data(cfg):
@@ -41,16 +48,18 @@ if __name__ == "__main__":
         latency_ms=cfg["latency_ms"],
         partial_fills=cfg["partial_fills"]
     ))
-    brk = SimBroker(fm, cash=100_000)
+    starting_cash = cfg.get("starting_cash", 100_000)
+    brk = SimBroker(cash=starting_cash, fill_model=fm)
     eng = BacktestEngine(brk, strat, qty=cfg["qty"])
     logs = eng.run(bars)
 
+    metrics = compute_metrics(logs, pd.DataFrame(brk.trades))
     rep = Reporter(logs, brk.trades)
     if cfg["reporting"]["make_plot"]:
         fig = rep.plot(bars["close"])
         fig.write_html("outputs/backtests/plot.html")
     if cfg["reporting"]["write_excel"]:
-        rep.to_excel("outputs/backtests/report.xlsx")
+        rep.to_excel("outputs/backtests/report.xlsx", extra_sheets={"metrics": metrics})
     if cfg["reporting"]["write_csv"]:
         logs.to_csv("outputs/backtests/equity.csv", index=False)
     print("Backtest done. See outputs/backtests/ for results.")

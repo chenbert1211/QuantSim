@@ -1,0 +1,32 @@
+{
+  "timestamp_utc": "2025-11-03T21:32:32.931362Z",
+  "data": {
+    "source": "Crypto (CCXT)",
+    "exchange": "kraken",
+    "symbol": "BTC/USDT",
+    "timeframe": "1h",
+    "start": "2024-01-01",
+    "end": "2024-03-01"
+  },
+  "broker": {
+    "starting_cash": 100000.0,
+    "order_qty": 2.0,
+    "fill_model": {
+      "commission_bps": 0.0,
+      "exchange_fee_bps": 0.0,
+      "participation": 0.0,
+      "latency_ms": 0,
+      "partial_fills": false
+    }
+  },
+  "strategy": {
+    "name": "mean_reversion_bb_rsi",
+    "parameters": {
+      "bb_window": 20,
+      "bb_k": 2.0,
+      "rsi_period": 14,
+      "rsi_oversold": 30.0,
+      "rsi_overbought": 70.0
+    }
+  }
+}

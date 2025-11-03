@@ -6,6 +6,7 @@ base_currency: USD
 start: 2024-01-01
 end: 2024-03-01
 qty: 0.01
+starting_cash: 100000
 max_position_value: 10000
 commission_bps: 10          # 0.10%
 exchange_fee_bps: 6         # maker/taker approx
@@ -16,13 +17,21 @@ latency_ms: 150
 partial_fills: true
 spread_bps_override: null   # set to force spread in sim
 strategy:
-  name: zscore_pair
+  name: mean_reversion_bb_rsi
   params:
-    lookback_min: 50
-    lookback_max: 300
-    entry_z: 1.5
-    exit_z: 0.2
-    stop_z: 3.5
+    bb_window: 20
+    bb_k: 2.0
+    rsi_period: 14
+    rsi_oversold: 30
+    rsi_overbought: 70
+# Alternative strategy configuration:
+# strategy:
+#   name: support_resistance
+#   params:
+#     window: 50
+#     buffer_bps: 5.0
+#     mean_revert_exit: true
+#     stop_mult: 1.5
 reporting:
   write_excel: true
   write_csv: true
