@@ -1,0 +1,32 @@
+{
+  "timestamp_utc": "2025-11-04T12:10:41.922012Z",
+  "data": {
+    "source": "Historic",
+    "exchange": "cache",
+    "symbol": "BTC/USDT",
+    "timeframe": "1d",
+    "start": "2022-01-01T00:00:00+00:00",
+    "end": "2025-11-01T23:59:59.999999+00:00"
+  },
+  "broker": {
+    "starting_cash": 100000.0,
+    "order_qty": 2.0,
+    "fill_model": {
+      "commission_bps": 0.0,
+      "exchange_fee_bps": 0.0,
+      "participation": 0.04,
+      "latency_ms": 150,
+      "partial_fills": false
+    }
+  },
+  "strategy": {
+    "name": "mean_reversion_bb_rsi",
+    "parameters": {
+      "bb_window": 30,
+      "bb_k": 2.5,
+      "rsi_period": 14,
+      "rsi_oversold": 20.0,
+      "rsi_overbought": 80.0
+    }
+  }
+}

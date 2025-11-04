@@ -1,0 +1,10 @@
+{
+  "total_return_pct": -0.023287570022589854,
+  "max_drawdown_pct": -6.464606738652123,
+  "sharpe": 0.017017136174749273,
+  "sortino": 0.0018286133717022128,
+  "win_rate_pct": 0.0,
+  "profit_factor": 0.0,
+  "num_trades": 2,
+  "avg_trade_duration_bars": 950400.0
+}

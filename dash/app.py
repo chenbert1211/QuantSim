@@ -3,6 +3,7 @@ import pandas as pd
 from datetime import date, datetime
 from pathlib import Path
 import sys, os
+import yaml
 
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
@@ -16,6 +17,56 @@ from strategies.zscore_pair import ZScoreAdaptive
 from strategies.mean_reversion_bb_rsi import MeanReversionBBRSI
 from strategies.support_resistance import SupportResistance
 from strategies.ml_signal import MLSignalStrategy  # NEW
+
+
+CACHE_DIR = "outputs/data"
+SYMBOL_KEY = "BTCUSDT"
+HIST_BARS = ["1h", "1d"]
+CONFIG_PATH = Path(__file__).resolve().parents[1] / "config.yaml"
+
+
+def find_cache_file(cache_dir: str, symbol_key: str, bar: str) -> Path | None:
+    """Return Path to preferred cache file for bar (parquet preferred, else csv), or None."""
+    p = Path(cache_dir) / f"{symbol_key}_{bar}.parquet"
+    c = Path(cache_dir) / f"{symbol_key}_{bar}.csv"
+    if p.exists():
+        return p
+    if c.exists():
+        return c
+    return None
+
+
+def load_cache_df(path: Path) -> pd.DataFrame:
+    """Read parquet/csv, ensure UTC tz-aware index and required columns, sorted by index."""
+    if path.suffix == ".parquet":
+        df = pd.read_parquet(path)
+    else:
+        df = pd.read_csv(path, index_col=0, parse_dates=True)
+    tz = getattr(df.index, "tz", None)
+    if tz is None:
+        df.index = df.index.tz_localize("UTC")
+    else:
+        df.index = df.index.tz_convert("UTC")
+    required = ["open", "high", "low", "close", "volume"]
+    missing = [c for c in required if c not in df.columns]
+    if missing:
+        raise ValueError(f"Missing columns in cache: {missing}")
+    return df[required].sort_index()
+
+
+def load_config_defaults() -> tuple[pd.Timestamp | None, pd.Timestamp | None]:
+    """Load default start/end from config.yaml as UTC-aware timestamps."""
+    try:
+        cfg = yaml.safe_load(CONFIG_PATH.read_text())
+    except FileNotFoundError:
+        return None, None
+    except Exception:
+        return None, None
+    start_raw = cfg.get("start") if isinstance(cfg, dict) else None
+    end_raw = cfg.get("end") if isinstance(cfg, dict) else None
+    start = pd.to_datetime(start_raw, utc=True) if start_raw else None
+    end = pd.to_datetime(end_raw, utc=True) if end_raw else None
+    return start, end
 
 def as_naive_utc(ts) -> pd.Timestamp:
     t = pd.Timestamp(ts)
@@ -39,21 +90,103 @@ if "last_run" not in st.session_state:
     st.session_state["last_run"] = None
 if "last_export" not in st.session_state:
     st.session_state["last_export"] = None
+if "historic_mode" not in st.session_state:
+    st.session_state["historic_mode"] = True
+
+cfg_start_default, cfg_end_default = load_config_defaults()
+cfg_start_date = cfg_start_default.date() if cfg_start_default is not None else date(2024, 1, 1)
+cfg_end_date = cfg_end_default.date() if cfg_end_default is not None else date(2024, 3, 1)
+
+cache_path: Path | None = None
+cache_df: pd.DataFrame | None = None
+cache_min = None
+cache_max = None
+run_disabled = False
+selected_start_date = cfg_start_date
+selected_end_date = cfg_end_date
+data_type = None
+exchange = None
+symbol = None
+tf = None
 
 with st.sidebar:
     st.header("Run Settings")
-    data_type = st.selectbox("Data Source", ["Crypto (CCXT)", "Stocks (yfinance)"])
-    if data_type.startswith("Crypto"):
-        exchange = st.text_input("Exchange (CCXT id)", "kraken")
-        symbol = st.text_input("Symbol (e.g., BTC/USDT)", "BTC/USDT")
-        tf = st.selectbox("Timeframe", ["1m","5m","1h","d"], index=0)
-    else:
-        exchange = None
-        symbol = st.text_input("Ticker (e.g., AAPL)", "AAPL")
-        tf = st.selectbox("Interval", ["1m","5m","15m","30m","60m","1d"], index=5)
+    historic_mode = st.toggle("Historic (cache)", value=st.session_state["historic_mode"], key="historic_mode_toggle")
+    st.session_state["historic_mode"] = historic_mode
 
-    start = st.date_input("Start", value=date(2024,1,1))
-    end = st.date_input("End", value=date(2024,3,1))
+    if historic_mode:
+        data_type = "Historic"
+        exchange = "cache"
+        symbol = "BTC/USDT"
+        tf = st.selectbox("Timeframe", HIST_BARS, index=0)
+
+        cache_path = find_cache_file(CACHE_DIR, SYMBOL_KEY, tf)
+        if cache_path is None:
+            st.warning("Cache not found… run: python -m scripts.bootstrap_btc_cache")
+            run_disabled = True
+        else:
+            try:
+                cache_df = load_cache_df(cache_path)
+                cache_min = cache_df.index.min()
+                cache_max = cache_df.index.max()
+            except Exception as err:
+                st.error(f"Failed to load cache: {err}")
+                run_disabled = True
+                cache_df = None
+
+        if cache_df is not None:
+            min_dt = cache_min
+            max_dt = cache_max
+            default_start = cfg_start_default if cfg_start_default is not None else min_dt
+            default_end = cfg_end_default if cfg_end_default is not None else max_dt
+            if default_start is None:
+                default_start = min_dt
+            if default_end is None:
+                default_end = max_dt
+            if default_start.tzinfo is None:
+                default_start = default_start.tz_localize("UTC")
+            else:
+                default_start = default_start.tz_convert("UTC")
+            if default_end.tzinfo is None:
+                default_end = default_end.tz_localize("UTC")
+            else:
+                default_end = default_end.tz_convert("UTC")
+            default_start = min(max(default_start, min_dt), max_dt)
+            default_end = min(max(default_end, default_start), max_dt)
+
+            min_date = min_dt.date()
+            max_date = max_dt.date()
+            default_start_date = default_start.date()
+            default_end_date = default_end.date()
+
+            selected_start_date = st.date_input(
+                "Start",
+                value=default_start_date,
+                min_value=min_date,
+                max_value=max_date,
+            )
+            selected_end_date = st.date_input(
+                "End",
+                value=default_end_date,
+                min_value=min_date,
+                max_value=max_date,
+            )
+        else:
+            selected_start_date = cfg_start_date
+            selected_end_date = cfg_end_date
+    else:
+        data_type = st.selectbox("Data Source", ["Crypto (CCXT)", "Stocks (yfinance)"])
+        if data_type.startswith("Crypto"):
+            exchange = st.text_input("Exchange (CCXT id)", "kraken")
+            symbol = st.text_input("Symbol (e.g., BTC/USDT)", "BTC/USDT")
+            tf = st.selectbox("Timeframe", ["1m","5m","1h","d"], index=0)
+        else:
+            exchange = None
+            symbol = st.text_input("Ticker (e.g., AAPL)", "AAPL")
+            tf = st.selectbox("Interval", ["1m","5m","15m","30m","60m","1d"], index=5)
+
+        selected_start_date = st.date_input("Start", value=cfg_start_date)
+        selected_end_date = st.date_input("End", value=cfg_end_date)
 
     st.subheader("Broker & Fills")
     qty = st.number_input("Order Qty (units)", value=0.01, step=0.01, min_value=0.0, format="%.6f")
@@ -187,7 +320,7 @@ with st.sidebar:
     do_invest_all = st.button("Invest All")
     do_sell_all = st.button("Sell All")
 
-    run_btn = st.button("Run Backtest", type="primary")
+    run_btn = st.button("Run Backtest", type="primary", disabled=run_disabled)
     eval_btn = st.button("Evaluate Trade", disabled=st.session_state.get("last_run") is None)
 
 def fetch_data(kind, exchange, symbol, tf, start, end):
@@ -196,15 +329,40 @@ def fetch_data(kind, exchange, symbol, tf, start, end):
     else:
         dp = YahooEquities()
     return dp.ohlcv(symbol, timeframe=tf, start=str(start), end=str(end))
-
+    
 trigger_run = run_btn or do_invest_all or do_sell_all
+
+historic_mode = st.session_state["historic_mode"]
+if selected_end_date < selected_start_date:
+    selected_end_date = selected_start_date
+
+start_label = selected_start_date.isoformat()
+end_label = selected_end_date.isoformat()
 
 if trigger_run:
     try:
-        bars = fetch_data(data_type, exchange, symbol, tf, start, end)
-        if bars is None or bars.empty:
-            st.warning("No data returned for the selected configuration.")
-            st.stop()
+        start_ts = None
+        end_ts = None
+        if historic_mode:
+            if cache_df is None or cache_min is None or cache_max is None:
+                st.warning("Cache not found… run: python -m scripts.bootstrap_btc_cache")
+                st.stop()
+            start_ts = pd.Timestamp(selected_start_date).tz_localize("UTC")
+            end_ts = pd.Timestamp(selected_end_date).tz_localize("UTC") + pd.Timedelta(days=1) - pd.Timedelta(microseconds=1)
+            start_ts = max(start_ts, cache_min)
+            end_ts = min(end_ts, cache_max)
+            if end_ts < start_ts:
+                st.warning("Selected date range is outside cached data.")
+                st.stop()
+            bars = cache_df.loc[start_ts:end_ts]
+            if bars.empty:
+                st.warning("No cached data for the selected range.")
+                st.stop()
+        else:
+            bars = fetch_data(data_type, exchange, symbol, tf, start_label, end_label)
+            if bars is None or bars.empty:
+                st.warning("No data returned for the selected configuration.")
+                st.stop()
 
         bars = bars.copy()
         bars.index = pd.to_datetime(bars.index)
@@ -238,8 +396,8 @@ if trigger_run:
                 "exchange": exchange,
                 "symbol": symbol,
                 "timeframe": tf,
-                "start": str(start),
-                "end": str(end),
+                "start": start_ts.isoformat() if start_ts is not None else start_label,
+                "end": end_ts.isoformat() if end_ts is not None else end_label,
             },
             "broker": {
                 "starting_cash": float(starting_cash),
@@ -281,6 +439,8 @@ if trigger_run:
                     "equity": brk.mark_to_market_equity(last_price),
                     "pos": brk.position,
                     "price": last_price,
+                    "cash": brk.cash,
+                    "position_value": brk.position * last_price,
                 }])], ignore_index=True)
                 st.success(f"Invested all available cash at ~${last_price:,.2f} (qty filled: {filled:,.6f}).")
             else:
@@ -295,6 +455,8 @@ if trigger_run:
                     "equity": brk.mark_to_market_equity(last_price),
                     "pos": brk.position,
                     "price": last_price,
+                    "cash": brk.cash,
+                    "position_value": brk.position * last_price,
                 }])], ignore_index=True)
                 st.success(f"Sold all position at ~${last_price:,.2f} (qty filled: {filled:,.6f}).")
             else:
@@ -332,8 +494,9 @@ if trigger_run:
             trades_display = trades_display[existing]
         st.dataframe(trades_display)
 
-        st.subheader("Equity Log")
-        st.dataframe(logs)
+        st.subheader("Equity Log (last 20)")
+        log_tail = logs.tail(20)
+        st.dataframe(log_tail)
 
         st.session_state["last_run"] = {
             "bars": bars.copy(),
@@ -353,6 +516,8 @@ if trigger_run:
         if data_type.startswith("Crypto"):
             sym = symbol.replace("/", "")
             tvsym = f"{exchange.upper()}:{sym.replace('USDT','USD')}"
+        elif data_type == "Historic":
+            tvsym = "BINANCE:BTCUSDT"
         else:
             tvsym = symbol.upper()
         st.subheader("Exchange Chart (TradingView)")

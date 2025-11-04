@@ -3,8 +3,8 @@ symbol: BTC/USDT
 venue: kraken         # for crypto via CCXT; stocks use yfinance (ignore venue)
 bar: 1m               # 1m/5m/1h/d
 base_currency: USD
-start: 2024-01-01
-end: 2024-03-01
+start: 2022-01-01
+end: 2025-11-01
 qty: 0.01
 starting_cash: 100000
 max_position_value: 10000
@@ -44,3 +44,4 @@ live:
     api_key: ""
     api_secret: ""
     sandbox: true
+
